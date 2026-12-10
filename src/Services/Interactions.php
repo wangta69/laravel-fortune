@@ -383,7 +383,7 @@ class Interactions
      * - 왕지(子午卯酉) 포함: 반합(半合)
      * - 왕지 결핍(생지+묘지): 가합(假合) 또는 공합(拱合)
      */
-    private function checkBanhap(string $e1, string $e2): ?object
+    private static function checkBanhap(string $e1, string $e2): ?object
     {
         if ($e1 === $e2) {
             return null;
@@ -417,7 +417,7 @@ class Interactions
     /**
      * 두 지지 간의 형(상형, 자형, 삼형 2자) 판별
      */
-    private function checkPairHyeong(string $e1, string $e2): ?object
+    private static function checkPairHyeong(string $e1, string $e2): ?object
     {
         // 자형 (辰辰, 午午, 酉酉, 亥亥)
         if ($e1 === $e2 && in_array($e1, ['辰', '午', '酉', '亥'])) {
@@ -571,5 +571,108 @@ class Interactions
         }
 
         return array_filter($branches);
+    }
+
+    /**
+     * 임의의 두 간지 쌍(예: 출생년 간지 vs 세운 간지, 또는 두 띠) 간의 상호작용 정밀 비교
+     *
+     * @param  string  $h1  기준 천간 한자 (생략 시 '')
+     * @param  string  $e1  기준 지지 한자
+     * @param  string  $h2  비교 대상 천간 한자 (생략 시 '')
+     * @param  string  $e2  비교 대상 지지 한자
+     * @return object {
+     *                stem_chars: string,
+     *                branch_chars: string,
+     *                stem_interactions: array<object>,
+     *                branch_interactions: array<object>,
+     *                has_interaction: bool,
+     *                is_same_stem: bool,
+     *                is_same_branch: bool,
+     *                is_cheonguk_jichung: bool
+     *                }
+     */
+    public static function comparePair(string $h1, string $e1, string $h2, string $e2): object
+    {
+        $stemInteractions = [];
+        $branchInteractions = [];
+
+        // 1. 천간 상호작용 (합·충)
+        if ($h1 !== '' && $h2 !== '') {
+            if (isset(self::CHEONGAN_HAP[$h1.$h2])) {
+                $stemInteractions[] = (object) array_merge(
+                    ['category' => 'stem_hap', 'type' => '합'],
+                    self::CHEONGAN_HAP[$h1.$h2]
+                );
+            }
+
+            if (isset(self::CHEONGAN_CHUNG[$h1.$h2])) {
+                $stemInteractions[] = (object) array_merge(
+                    ['category' => 'stem_chung', 'type' => '충'],
+                    self::CHEONGAN_CHUNG[$h1.$h2]
+                );
+            }
+        }
+
+        // 2. 지지 상호작용 (육합·반합/가합·칠충·형·원진·해·파)
+        if ($e1 !== '' && $e2 !== '') {
+            if (isset(self::JIJI_YOOKHAP[$e1.$e2])) {
+                $branchInteractions[] = (object) array_merge(
+                    ['category' => 'branch_yookhap', 'type' => '육합'],
+                    self::JIJI_YOOKHAP[$e1.$e2]
+                );
+            }
+
+            $banhap = self::checkBanhap($e1, $e2);
+            if ($banhap) {
+                $branchInteractions[] = $banhap;
+            }
+
+            if (isset(self::JIJI_CHUNG[$e1.$e2])) {
+                $branchInteractions[] = (object) array_merge(
+                    ['category' => 'branch_chung', 'type' => '충'],
+                    self::JIJI_CHUNG[$e1.$e2]
+                );
+            }
+
+            $hyeong = self::checkPairHyeong($e1, $e2);
+            if ($hyeong) {
+                $branchInteractions[] = $hyeong;
+            }
+
+            if (isset(self::JIJI_WONJIN[$e1.$e2])) {
+                $branchInteractions[] = (object) array_merge(
+                    ['category' => 'branch_wonjin', 'type' => '원진'],
+                    self::JIJI_WONJIN[$e1.$e2]
+                );
+            }
+
+            if (isset(self::JIJI_HAE[$e1.$e2])) {
+                $branchInteractions[] = (object) array_merge(
+                    ['category' => 'branch_hae', 'type' => '해'],
+                    self::JIJI_HAE[$e1.$e2]
+                );
+            }
+
+            if (isset(self::JIJI_PA[$e1.$e2])) {
+                $branchInteractions[] = (object) array_merge(
+                    ['category' => 'branch_pa', 'type' => '파'],
+                    self::JIJI_PA[$e1.$e2]
+                );
+            }
+        }
+
+        $hasStemChung = collect($stemInteractions)->contains('category', 'stem_chung');
+        $hasBranchChung = collect($branchInteractions)->contains('category', 'branch_chung');
+
+        return (object) [
+            'stem_chars' => $h1.$h2,
+            'branch_chars' => $e1.$e2,
+            'stem_interactions' => $stemInteractions,
+            'branch_interactions' => $branchInteractions,
+            'has_interaction' => ! empty($stemInteractions) || ! empty($branchInteractions),
+            'is_same_stem' => $h1 !== '' && $h1 === $h2,
+            'is_same_branch' => $e1 !== '' && $e1 === $e2,
+            'is_cheonguk_jichung' => $hasStemChung && $hasBranchChung,
+        ];
     }
 }
