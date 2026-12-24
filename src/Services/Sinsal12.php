@@ -13,18 +13,18 @@ class Sinsal12
      * 12신살의 모든 정적 정보(한글, 한자)를 중앙에서 관리합니다.
      */
     private const SINSAL_DEFINITIONS = [
-        '지살' => ['ch' => '地殺',   'type' => 'gilsin'],
-        '장성살' => ['ch' => '將星殺', 'type' => 'gilsin'],
-        '반안살' => ['ch' => '攀鞍殺', 'type' => 'gilsin'],
-        '역마살' => ['ch' => '驛馬殺', 'type' => 'gilsin'],
-        '화개살' => ['ch' => '華蓋殺', 'type' => 'gilsin'],
-        '겁살' => ['ch' => '劫殺',   'type' => 'hyungsal'],
-        '재살' => ['ch' => '災殺',   'type' => 'hyungsal'],
-        '천살' => ['ch' => '天殺',   'type' => 'hyungsal'],
-        '망신살' => ['ch' => '亡身殺', 'type' => 'hyungsal'],
-        '육해살' => ['ch' => '六害殺', 'type' => 'hyungsal'],
-        '도화살' => ['ch' => '桃花殺', 'type' => 'junglip'],
-        '월살' => ['ch' => '月殺',   'type' => 'junglip'],
+        '지살' => ['ch' => '地殺',   'type' => 'gilsin',   'term_key' => 'ji_sal'],
+        '장성살' => ['ch' => '將星殺', 'type' => 'gilsin',   'term_key' => 'jangseong_sal'],
+        '반안살' => ['ch' => '攀鞍殺', 'type' => 'gilsin',   'term_key' => 'banan_sal'],
+        '역마살' => ['ch' => '驛馬殺', 'type' => 'gilsin',   'term_key' => 'yeokma_sal'],
+        '화개살' => ['ch' => '華蓋殺', 'type' => 'gilsin',   'term_key' => 'hwagae_sal'],
+        '겁살' => ['ch' => '劫殺',   'type' => 'hyungsal', 'term_key' => 'geop_sal'],
+        '재살' => ['ch' => '災殺',   'type' => 'hyungsal', 'term_key' => 'jae_sal'],
+        '천살' => ['ch' => '天殺',   'type' => 'hyungsal', 'term_key' => 'cheon_sal'],
+        '망신살' => ['ch' => '亡身殺', 'type' => 'hyungsal', 'term_key' => 'mangsin_sal'],
+        '육해살' => ['ch' => '六害殺', 'type' => 'hyungsal', 'term_key' => 'yukhae_sal'],
+        '도화살' => ['ch' => '桃花殺', 'type' => 'junglip',  'term_key' => 'dohwa_sal'],
+        '월살' => ['ch' => '月殺',   'type' => 'junglip',  'term_key' => 'wol_sal'],
     ];
 
     /**
@@ -82,16 +82,16 @@ class Sinsal12
     }
 
     /**
-     * 핵심 엔진이 이제 string 대신 object 또는 null을 반환합니다.
+     * 기준 지지 대비 대상 지지의 12신살 전체 정보 객체(ko, ch, type)를 반환합니다.
+     * (년지 기준, 일지 기준 모두 범용으로 사용 가능)
      */
-    private function calculate(string $jiji): ?object
+    public static function getInfo(string $baseJi, string $targetJi): ?object
     {
-        if (! isset(self::SINSAL_MAP[$this->yeonji])) {
+        if (! isset(self::SINSAL_MAP[$baseJi])) {
             return null;
         }
 
-        $sinsalGroupMap = self::SINSAL_MAP[$this->yeonji];
-        $sinsalName = array_search($jiji, $sinsalGroupMap);
+        $sinsalName = array_search($targetJi, self::SINSAL_MAP[$baseJi], true);
 
         if ($sinsalName && isset(self::SINSAL_DEFINITIONS[$sinsalName])) {
             $def = self::SINSAL_DEFINITIONS[$sinsalName];
@@ -100,10 +100,19 @@ class Sinsal12
                 'ko' => $sinsalName,
                 'ch' => $def['ch'],
                 'type' => $def['type'],
+                'term_key' => $def['term_key'] ?? '',
             ];
         }
 
         return null;
+    }
+
+    /**
+     * 핵심 엔진이 이제 string 대신 object 또는 null을 반환합니다.
+     */
+    private function calculate(string $jiji): ?object
+    {
+        return self::getInfo($this->yeonji, $jiji);
     }
 
     /**
@@ -115,15 +124,7 @@ class Sinsal12
      */
     public static function getSinsalNameByJi(string $yeonji, string $targetJi): ?string
     {
-        // 1. SINSAL_MAP에서 해당 년지 그룹이 있는지 확인
-        if (! isset(self::SINSAL_MAP[$yeonji])) {
-            return null;
-        }
-
-        // 2. 해당 그룹에서 targetJi를 값으로 가진 키(신살명)를 찾아서 반환
-        $sinsalName = array_search($targetJi, self::SINSAL_MAP[$yeonji]);
-
-        return $sinsalName ?: null;
+        return self::getInfo($yeonji, $targetJi)?->ko;
     }
 
     /**
@@ -136,48 +137,5 @@ class Sinsal12
     public static function cal(string $yeonji, string $targetJi): ?string
     {
         return self::getSinsalNameByJi($yeonji, $targetJi);
-    }
-
-    /**
-     * 사주 원국의 모든 신살(일반 신살 + 12신살) 통합 및 길신 우선 정렬 반환
-     *
-     * @return array 정제된 신살 객체 배열
-     */
-    public function allSinsals(): array
-    {
-        $collection = collect();
-
-        // 1. 일반 신살 통합 (y, m, d, h 배열)
-        $sinsal = $this->sinsal();
-        foreach (['y', 'm', 'd', 'h'] as $pos) {
-            if (isset($sinsal->{$pos}) && is_iterable($sinsal->{$pos})) {
-                foreach ($sinsal->{$pos} as $item) {
-                    $collection->push((object) [
-                        'ko' => $item->ko,
-                        'ch' => $item->ch,
-                        'type' => $item->type ?? 'junglip',
-                    ]);
-                }
-            }
-        }
-
-        // 2. 12신살 통합 (year, month, day, hour 단일 객체)
-        $sinsal12 = $this->sinsal12();
-        foreach (['year', 'month', 'day', 'hour'] as $pos) {
-            if (isset($sinsal12->{$pos}) && $sinsal12->{$pos}) {
-                $item12 = $sinsal12->{$pos};
-                $collection->push((object) [
-                    'ko' => $item12->ko,
-                    'ch' => $item12->ch,
-                    'type' => $item12->type ?? 'junglip',
-                ]);
-            }
-        }
-
-        // 3. 중복 신살 제거 및 길신(gilsin) 우선 정렬
-        return $collection->unique('ko')
-            ->sortByDesc(fn ($item) => $item->type === 'gilsin')
-            ->values()
-            ->all();
     }
 }

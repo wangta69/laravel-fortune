@@ -45,6 +45,8 @@ class Sinsal
         '괴강살' => ['ch' => '魁罡殺',   'type' => 'hyungsal', 'term_key' => 'goegang_sal'],
         '백호살' => ['ch' => '白虎殺',   'type' => 'hyungsal', 'term_key' => 'baekho_sal'],
         '양인살' => ['ch' => '羊刃殺',   'type' => 'hyungsal', 'term_key' => 'yangin_sal'],
+        '현침살' => ['ch' => '懸針殺', 'type' => 'hyungsal', 'term_key' => 'hyeonchim_sal'],
+        '천라지망' => ['ch' => '天羅地網', 'type' => 'hyungsal', 'term_key' => 'cheonra_jimang'],
 
         // --- 5. 인간관계/애정: 매력과 고독의 기운 ---
         '홍염살' => ['ch' => '紅艶殺',   'type' => 'junglip', 'term_key' => 'hongyeom_sal'],
@@ -148,6 +150,9 @@ class Sinsal
                         case 'ganji': $value = $this->saju['ganji'][$pos];
                             break;
                         case 'cheongan': $value = $this->saju['h'][$pos];
+                            break;
+                        case 'all_jiji':
+                            $value = array_values($this->saju['e']);
                             break;
                     }
                     $params[] = $value;
@@ -427,6 +432,22 @@ class Sinsal
 
                     // 비교 대상 지지가 공망에 해당하는지 확인
                     return in_array($jiji, $gongmangPair);
+                },
+
+            ],
+            '현침살' => [
+                'params' => ['cheongan', 'jiji'],
+                // 표준 5글자(甲·辛·卯·午·申). 만약 넓은 학파(未 포함) 기준을 쓰시려면 지지 배열에 '未'를 추가하면 됩니다.
+                'logic' => fn ($cheongan, $jiji) => in_array($cheongan, ['甲', '辛'], true) || in_array($jiji, ['卯', '午', '申'], true),
+            ],
+            '천라지망' => [
+                'params' => ['jiji', 'all_jiji'],
+                'logic' => function ($jiji, $allJiji) {
+                    $hasCheonra = in_array('戌', $allJiji, true) && in_array('亥', $allJiji, true);
+                    $hasJimang = in_array('辰', $allJiji, true) && in_array('巳', $allJiji, true);
+
+                    return ($hasCheonra && in_array($jiji, ['戌', '亥'], true))
+                        || ($hasJimang && in_array($jiji, ['辰', '巳'], true));
                 },
             ],
 

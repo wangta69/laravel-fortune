@@ -675,4 +675,131 @@ class Interactions
             'is_cheonguk_jichung' => $hasStemChung && $hasBranchChung,
         ];
     }
+
+    // Pondol\Fortune\Services\Interactions 클래스 내부에 추가
+
+    /**
+     * 외부 간지(세운·월운·일진·대운 등)가 내 사주 원국 4주 전체와 맺는 상호작용을 정밀 분석합니다.
+     *
+     * @param  string  $targetH  외부 천간 한자 (예: '丙')
+     * @param  string  $targetE  외부 지지 한자 (예: '午')
+     * @return object {
+     *                target_ganji: string,
+     *                pillar_matches: array<string, object>, // 기둥별(year, month, day, hour) 상호작용 결과
+     *                completed_samhap: array<object>,       // 외부 지지로 인해 완성되는 3자 삼합
+     *                completed_banghap: array<object>,      // 외부 지지로 인해 완성되는 3자 방합
+     *                completed_hyeong: array<object>,       // 외부 지지로 인해 완성되는 삼형/자형
+     *                hits_my_gongmang: bool,                // 외부 지지가 내 원국 공망에 해당하는지
+     *                hits_target_gongmang: array<string>,   // 내 원국 기둥 중 외부 간지의 공망에 걸리는 기둥들
+     *                summary_types: array<string>,          // 발동된 상호작용 유형 요약 (예: ['충', '육합', '자형'])
+     *                }
+     */
+    public function compareExternalPillar(string $targetH, string $targetE): object
+    {
+        $posKo = ['year' => '년주', 'month' => '월주', 'day' => '일주', 'hour' => '시주'];
+        $pillars = ['year', 'month', 'day'];
+        if ($this->saju->hourKnown) {
+            $pillars[] = 'hour';
+        }
+
+        $pillarMatches = [];
+        $summaryTypes = [];
+
+        // 1. 각 기둥별로 기존 comparePair() 재사용
+        foreach ($pillars as $p) {
+            $myH = $this->saju->get_h($p);
+            $myE = $this->saju->get_e($p);
+
+            $pairResult = self::comparePair($myH, $myE, $targetH, $targetE);
+
+            if ($pairResult->has_interaction || $pairResult->is_same_stem || $pairResult->is_same_branch) {
+                $pairResult->pillar = $p;
+                $pairResult->pillar_ko = $posKo[$p];
+                $pillarMatches[$p] = $pairResult;
+
+                foreach ($pairResult->stem_interactions as $inter) {
+                    $summaryTypes[] = '천간'.$inter->type; // 천간합, 천간충
+                }
+                foreach ($pairResult->branch_interactions as $inter) {
+                    $summaryTypes[] = $inter->type; // 육합, 반합, 가합, 충, 형, 자형, 상형, 원진, 해, 파
+                }
+            }
+        }
+
+        // 2. 외부 지지가 들어옴으로써 원국과 합쳐져 '완전한 3자 합/형'을 이루는지 검사
+        $natalBranches = array_unique($this->getRawBranches());
+        $combinedUnique = array_unique(array_merge($natalBranches, [$targetE]));
+
+        $completedSamhap = [];
+        foreach (self::SAMHAP_GROUPS as $el => $g) {
+            if (in_array($targetE, $g['chars'])
+                && count(array_intersect($g['chars'], $natalBranches)) === 2
+                && count(array_intersect($g['chars'], $combinedUnique)) === 3) {
+                $completedSamhap[] = (object) [
+                    'category' => 'external_samhap',
+                    'name' => $g['name'].' 완성',
+                    'ch' => $g['ch'],
+                    'element' => $el,
+                ];
+                $summaryTypes[] = '삼합완성';
+            }
+        }
+
+        $completedBanghap = [];
+        foreach (self::BANGHAP_GROUPS as $el => $g) {
+            if (in_array($targetE, $g['chars'])
+                && count(array_intersect($g['chars'], $natalBranches)) === 2
+                && count(array_intersect($g['chars'], $combinedUnique)) === 3) {
+                $completedBanghap[] = (object) [
+                    'category' => 'external_banghap',
+                    'name' => $g['name'].' 완성',
+                    'ch' => $g['ch'],
+                    'element' => $el,
+                ];
+                $summaryTypes[] = '방합완성';
+            }
+        }
+
+        $completedHyeong = [];
+        foreach (['인사신' => ['寅', '巳', '申'], '축술미' => ['丑', '戌', '未']] as $hName => $chars) {
+            if (in_array($targetE, $chars)
+                && count(array_intersect($chars, $natalBranches)) === 2
+                && count(array_intersect($chars, $combinedUnique)) === 3) {
+                $completedHyeong[] = (object) [
+                    'category' => 'external_hyeong',
+                    'name' => "{$hName} 삼형 완성",
+                    'chars' => $chars,
+                ];
+                $summaryTypes[] = '삼형완성';
+            }
+        }
+
+        // 3. 양방향 공망 체크
+        // (A) 들어오는 기운이 내 사주의 공망에 해당하는지
+        $myGongmang = $this->gongmang();
+        $hitsMyGongmang = in_array($targetE, $myGongmang->pair_ch ?? []);
+
+        // (B) 내 사주의 기둥이 들어오는 간지(예: 오늘 일진)의 공망에 해당하는지
+        $hitsTargetGongmang = [];
+        if ($targetH !== '' && $targetE !== '') {
+            $targetGm = Sinsal::getGongmangPair($targetH.$targetE);
+            $targetGmPair = [$targetGm['g1'], $targetGm['g2']];
+            foreach ($pillars as $p) {
+                if (in_array($this->saju->get_e($p), $targetGmPair)) {
+                    $hitsTargetGongmang[] = $p;
+                }
+            }
+        }
+
+        return (object) [
+            'target_ganji' => $targetH.$targetE,
+            'pillar_matches' => $pillarMatches,
+            'completed_samhap' => $completedSamhap,
+            'completed_banghap' => $completedBanghap,
+            'completed_hyeong' => $completedHyeong,
+            'hits_my_gongmang' => $hitsMyGongmang,
+            'hits_target_gongmang' => $hitsTargetGongmang,
+            'summary_types' => array_values(array_unique($summaryTypes)),
+        ];
+    }
 }

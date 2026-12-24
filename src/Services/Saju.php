@@ -657,4 +657,62 @@ class Saju
     {
         return JI_NUM_TO_KO[$num] ?? '인';
     }
+
+    // Pondol\Fortune\Services\Saju 내부에 추가 (기존 allSinsals()와 연동해 중복 제거)
+
+    /**
+     * 사주 원국의 모든 신살(일반 신살 + 12신살)을 기둥 위치 정보와 함께 통합 반환합니다.
+     *
+     * @return array<int, object> [{ko, ch, type, term_key, positions: ['year', 'day'], sources: ['sinsal']}]
+     */
+    public function detailedSinsals(): array
+    {
+        $grouped = [];
+
+        $appendItem = function (object $item, string $pillarPos, string $source) use (&$grouped) {
+            $key = $item->ko;
+            if (! isset($grouped[$key])) {
+                $grouped[$key] = (object) [
+                    'ko' => $item->ko,
+                    'ch' => $item->ch,
+                    'type' => $item->type ?? 'junglip',
+                    'term_key' => $item->term_key ?? '',
+                    'positions' => [],
+                    'sources' => [],
+                ];
+            }
+
+            if (! in_array($pillarPos, $grouped[$key]->positions, true)) {
+                $grouped[$key]->positions[] = $pillarPos;
+            }
+            if (! in_array($source, $grouped[$key]->sources, true)) {
+                $grouped[$key]->sources[] = $source;
+            }
+        };
+
+        // 1. 일반 신살 (y, m, d, h -> year, month, day, hour로 키 통일)
+        $posMap = ['y' => 'year', 'm' => 'month', 'd' => 'day', 'h' => 'hour'];
+        $sinsal = $this->sinsal();
+        foreach ($posMap as $shortPos => $fullPos) {
+            if (isset($sinsal->{$shortPos}) && is_iterable($sinsal->{$shortPos})) {
+                foreach ($sinsal->{$shortPos} as $item) {
+                    $appendItem($item, $fullPos, 'sinsal');
+                }
+            }
+        }
+
+        // 2. 12신살 (year, month, day, hour)
+        $sinsal12 = $this->sinsal12();
+        foreach (['year', 'month', 'day', 'hour'] as $fullPos) {
+            if (isset($sinsal12->{$fullPos}) && $sinsal12->{$fullPos}) {
+                $appendItem($sinsal12->{$fullPos}, $fullPos, 'sinsal12');
+            }
+        }
+
+        // 3. 길신(gilsin) 우선 정렬
+        return collect($grouped)
+            ->sortByDesc(fn ($item) => $item->type === 'gilsin')
+            ->values()
+            ->all();
+    }
 }
